@@ -52,7 +52,6 @@ class PorterAccessibilityService : AccessibilityService() {
         event ?: return
 
         val packageName = event.packageName?.toString() ?: return
-
         if (packageName != porterPackage) return
 
         showIndicator(
@@ -61,11 +60,7 @@ class PorterAccessibilityService : AccessibilityService() {
         )
 
         val screenText = readPorterWindowText(event)
-
-        val prefs = getSharedPreferences(
-            "porter_monitoring",
-            MODE_PRIVATE
-        )
+        val prefs = getSharedPreferences("porter_monitoring", MODE_PRIVATE)
 
         val count = prefs.getInt("event_count", 0) + 1
 
@@ -79,79 +74,216 @@ class PorterAccessibilityService : AccessibilityService() {
         val order = parseOrder(screenText)
 
         if (order != null) {
-            val totalDistance =
-                order.pickupDistance + order.dropDistance
-
-            val earningsPerKm =
-                order.fare / totalDistance
-
+            processOrder(order)
+        } else {
             prefs.edit()
-                .putBoolean("possible_order", true)
-                .putLong("last_order_time", System.currentTimeMillis())
-                .putFloat("fare", order.fare.toFloat())
-                .putFloat("pickup_distance", order.pickupDistance)
-                .putFloat("drop_distance", order.dropDistance)
-                .putFloat("total_distance", totalDistance)
-                .putFloat("earnings_per_km", earningsPerKm.toFloat())
+                .putBoolean("possible_order", false)
                 .putString(
                     "last_status",
-                    "Order recognized successfully"
+                    if (screenText.isBlank()) {
+                        "Porter event received, but no readable window text"
+                    } else {
+                        "Porter window readable; no complete offer found"
+                    }
                 )
                 .apply()
 
             showIndicator(
-                "ORDER: ₹${format(order.fare)} | ₹${format(earningsPerKm)}/KM",
+                "PORTER MONITORING ACTIVE",
                 Color.rgb(22, 140, 70)
             )
+        }
+    }
 
-        } else {
-            prefs.edit()
-                .putBoolean("possible_order", false)
-                .apply()
+    private data class ParsedOrder(
+        val fare: Double,
+        val pickupDistance: Float,
+        val dropDistance: Float
+    )
 
-            saveStatus(
-                if (screenText.isBlank()) {
-                    "Porter event received, but no readable window text"
-                } else {
-                    "Porter window detected; waiting for complete order details"
-                }
+    private fun processOrder(order: ParsedOrder) {
+        val prefs = getSharedPreferences("porter_monitoring", MODE_PRIVATE)
+        val settings = getSharedPreferences("porter_settings", MODE_PRIVATE)
+
+        val totalDistance =
+            order.pickupDistance + order.dropDistance
+
+        if (totalDistance <= 0f) return
+
+        val earningsPerKm = order.fare / totalDistance
+
+        val minimumFare = settings.getInt("minimum_fare", 150).toDouble()
+        val maximumPickup = settings.getFloat("maximum_pickup", 5f)
+
+        val requiredRate = when {
+            order.fare in 150.0..199.99 -> 12.0
+            order.fare in 200.0..299.99 -> 11.0
+            order.fare in 300.0..399.99 -> 10.5
+            order.fare >= 400.0 -> 10.0
+            else -> 0.0
+        }
+
+        val failures = mutableListOf<String>()
+
+        if (order.fare < minimumFare) {
+            failures.add("Fare below minimum ₹${format(minimumFare)}")
+        }
+
+        if (order.pickupDistance > maximumPickup) {
+            failures.add(
+                "Pickup exceeds ${format(maximumPickup.toDouble())} km"
             )
         }
+
+        if (requiredRate > 0.0 && earningsPerKm < requiredRate) {
+            failures.add(
+                "Earnings/km below required ₹${format(requiredRate)}"
+            )
+        }
+
+        val qualified = failures.isEmpty()
+
+        val evaluation = if (qualified) {
+            "QUALIFIED"
+        } else {
+            "REJECTED: " + failures.joinToString("; ")
+        }
+
+        val now = System.currentTimeMillis()
+
+        val signature = listOf(
+            format(order.fare),
+            format(order.pickupDistance.toDouble()),
+            format(order.dropDistance.toDouble())
+        ).joinToString("|")
+
+        val previousSignature = prefs.getString("last_signature", "")
+        val previousSignatureTime =
+            prefs.getLong("last_signature_time", 0L)
+
+        val isNewOffer =
+            signature != previousSignature ||
+                now - previousSignatureTime > 10000L
+
+        val editor = prefs.edit()
+            .putBoolean("possible_order", true)
+            .putLong("last_order_time", now)
+            .putFloat("fare", order.fare.toFloat())
+            .putFloat("pickup_distance", order.pickupDistance)
+            .putFloat("drop_distance", order.dropDistance)
+            .putFloat("total_distance", totalDistance)
+            .putFloat("earnings_per_km", earningsPerKm.toFloat())
+            .putBoolean("qualified", qualified)
+            .putDoubleCompat("required_rate", requiredRate)
+            .putString("evaluation", evaluation)
+            .putString("last_status", "Offer extracted and evaluated")
+
+        if (isNewOffer) {
+            editor
+                .putString("last_signature", signature)
+                .putLong("last_signature_time", now)
+
+            saveHistory(
+                prefs = prefs,
+                fare = order.fare,
+                pickup = order.pickupDistance.toDouble(),
+                drop = order.dropDistance.toDouble(),
+                total = totalDistance.toDouble(),
+                rate = earningsPerKm,
+                timestamp = now,
+                qualified = qualified,
+                evaluation = evaluation
+            )
+        }
+
+        editor.apply()
+
+        val indicatorText = if (qualified) {
+            "OFFER QUALIFIED: ₹${format(earningsPerKm)}/KM"
+        } else {
+            "OFFER REJECTED"
+        }
+
+        showIndicator(
+            indicatorText,
+            if (qualified) {
+                Color.rgb(22, 140, 70)
+            } else {
+                Color.rgb(190, 45, 45)
+            }
+        )
+    }
+
+    private fun saveHistory(
+        prefs: android.content.SharedPreferences,
+        fare: Double,
+        pickup: Double,
+        drop: Double,
+        total: Double,
+        rate: Double,
+        timestamp: Long,
+        qualified: Boolean,
+        evaluation: String
+    ) {
+        val oldCount = prefs.getInt("history_count", 0)
+        val newCount = minOf(oldCount + 1, 5)
+
+        for (i in minOf(oldCount, 4) downTo 1) {
+            val previous = prefs.getString("history_${
+                i - 1
+            }", null)
+
+            if (previous != null) {
+                prefs.edit()
+                    .putString("history_$i", previous)
+                    .apply()
+            }
+        }
+
+        val record = listOf(
+            fare,
+            pickup,
+            drop,
+            total,
+            rate,
+            timestamp,
+            if (qualified) "YES" else "NO",
+            evaluation.replace("|", "/")
+        ).joinToString("|")
+
+        prefs.edit()
+            .putString("history_0", record)
+            .putInt("history_count", newCount)
+            .apply()
     }
 
     private fun readPorterWindowText(
         event: AccessibilityEvent
     ): String {
-
         val output = StringBuilder()
-        val visited = HashSet<Int>()
 
-        // Inspect accessible windows, including windows that may
-        // contain a Porter pop-up over another application.
         try {
             for (window in windows) {
                 val root = window.root ?: continue
 
                 try {
                     if (root.packageName?.toString() == porterPackage) {
-                        collectText(root, output, visited)
+                        collectText(root, output)
                     }
                 } finally {
                     root.recycle()
                 }
             }
         } catch (_: Exception) {
-            // Continue with event source fallback.
         }
 
-        // Fallback: inspect the source node of the Porter event.
         if (output.isEmpty()) {
             val source = event.source
 
             if (source != null) {
                 try {
                     if (source.packageName?.toString() == porterPackage) {
-                        collectText(source, output, visited)
+                        collectText(source, output)
                     }
                 } finally {
                     source.recycle()
@@ -159,14 +291,13 @@ class PorterAccessibilityService : AccessibilityService() {
             }
         }
 
-        // Last fallback: active window, but only if it belongs to Porter.
         if (output.isEmpty()) {
             val root = rootInActiveWindow
 
             if (root != null) {
                 try {
                     if (root.packageName?.toString() == porterPackage) {
-                        collectText(root, output, visited)
+                        collectText(root, output)
                     }
                 } finally {
                     root.recycle()
@@ -179,13 +310,8 @@ class PorterAccessibilityService : AccessibilityService() {
 
     private fun collectText(
         node: AccessibilityNodeInfo,
-        output: StringBuilder,
-        visited: MutableSet<Int>
+        output: StringBuilder
     ) {
-        // Avoid processing the same node repeatedly.
-        val nodeId = node.hashCode()
-        if (!visited.add(nodeId)) return
-
         node.text?.let {
             output.append(it).append(" ")
         }
@@ -198,21 +324,14 @@ class PorterAccessibilityService : AccessibilityService() {
             val child = node.getChild(i) ?: continue
 
             try {
-                collectText(child, output, visited)
+                collectText(child, output)
             } finally {
                 child.recycle()
             }
         }
     }
 
-    private data class ParsedOrder(
-        val fare: Double,
-        val pickupDistance: Float,
-        val dropDistance: Float
-    )
-
     private fun parseOrder(text: String): ParsedOrder? {
-
         if (text.isBlank()) return null
 
         val fareMatch = fareRegex.find(text) ?: return null
@@ -224,18 +343,13 @@ class PorterAccessibilityService : AccessibilityService() {
         val pickupMatch = pickupRegex.find(text) ?: return null
         val dropMatch = dropRegex.find(text) ?: return null
 
-        val pickupStart = pickupMatch.range.first
-        val dropStart = dropMatch.range.first
-
-        if (pickupStart == dropStart) return null
-
         val pickupSection: String
         val dropSection: String
 
-        if (pickupStart < dropStart) {
+        if (pickupMatch.range.first < dropMatch.range.first) {
             pickupSection = text.substring(
                 pickupMatch.range.last + 1,
-                dropStart
+                dropMatch.range.first
             )
             dropSection = text.substring(
                 dropMatch.range.last + 1
@@ -243,7 +357,7 @@ class PorterAccessibilityService : AccessibilityService() {
         } else {
             dropSection = text.substring(
                 dropMatch.range.last + 1,
-                pickupStart
+                pickupMatch.range.first
             )
             pickupSection = text.substring(
                 pickupMatch.range.last + 1
@@ -262,19 +376,13 @@ class PorterAccessibilityService : AccessibilityService() {
             return null
         }
 
-        return ParsedOrder(
-            fare = fare,
-            pickupDistance = pickupDistance,
-            dropDistance = dropDistance
-        )
+        return ParsedOrder(fare, pickupDistance, dropDistance)
     }
 
-    private fun format(value: Double): String {
-        return String.format(Locale.US, "%.2f", value)
-    }
+    private fun format(value: Double): String =
+        String.format(Locale.US, "%.2f", value)
 
     private fun showIndicator(message: String, color: Int) {
-
         if (!::windowManager.isInitialized) return
 
         if (indicator == null) {
@@ -312,10 +420,8 @@ class PorterAccessibilityService : AccessibilityService() {
     }
 
     private fun saveStatus(status: String) {
-        getSharedPreferences(
-            "porter_monitoring",
-            MODE_PRIVATE
-        ).edit()
+        getSharedPreferences("porter_monitoring", MODE_PRIVATE)
+            .edit()
             .putString("last_status", status)
             .apply()
     }
@@ -334,5 +440,12 @@ class PorterAccessibilityService : AccessibilityService() {
 
         indicator = null
         super.onDestroy()
+    }
+
+    private fun android.content.SharedPreferences.Editor.putDoubleCompat(
+        key: String,
+        value: Double
+    ): android.content.SharedPreferences.Editor {
+        return putFloat(key, value.toFloat())
     }
 }
