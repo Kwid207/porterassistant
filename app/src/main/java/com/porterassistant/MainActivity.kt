@@ -46,7 +46,7 @@ class MainActivity : Activity() {
         val settings = getSharedPreferences("porter_settings", MODE_PRIVATE)
 
         val scroll = ScrollView(this).apply {
-            setBackgroundColor(background)
+            setBackgroundColor(this@MainActivity.background)
         }
 
         val layout = LinearLayout(this).apply {
