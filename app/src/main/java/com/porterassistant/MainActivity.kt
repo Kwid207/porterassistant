@@ -28,7 +28,6 @@ class MainActivity : Activity() {
     }
 
     private fun buildScreen() {
-
         val scrollView = ScrollView(this)
         scrollView.setBackgroundColor(pageBackground)
 
@@ -46,7 +45,6 @@ class MainActivity : Activity() {
             setTextColor(darkBlue)
             typeface = Typeface.DEFAULT_BOLD
         }
-
         mainLayout.addView(title)
 
         val subtitle = TextView(this).apply {
@@ -54,13 +52,7 @@ class MainActivity : Activity() {
             textSize = 14f
             setTextColor(0xFF667085.toInt())
         }
-
-        mainLayout.addView(
-            subtitle,
-            marginParams(bottom = 20)
-        )
-
-        // FARE SETTINGS
+        mainLayout.addView(subtitle, marginParams(bottom = 20))
 
         addSectionTitle(mainLayout, "Fare settings")
 
@@ -71,12 +63,10 @@ class MainActivity : Activity() {
         )
 
         addInfoText(mainLayout, "Fare per kilometre")
-        addInfoText(mainLayout, "₹150–₹199  →  ₹12/km")
-        addInfoText(mainLayout, "₹200–₹299  →  ₹11/km")
-        addInfoText(mainLayout, "₹300–₹399  →  ₹10.50/km")
-        addInfoText(mainLayout, "₹400 and above  →  ₹10/km")
-
-        // PICKUP SETTINGS
+        addInfoText(mainLayout, "₹150–₹199 → ₹12/km")
+        addInfoText(mainLayout, "₹200–₹299 → ₹11/km")
+        addInfoText(mainLayout, "₹300–₹399 → ₹10.50/km")
+        addInfoText(mainLayout, "₹400 and above → ₹10/km")
 
         addSectionTitle(mainLayout, "Pickup settings")
 
@@ -85,8 +75,6 @@ class MainActivity : Activity() {
             "Maximum pickup distance (km)",
             "5"
         )
-
-        // ORDER MONITORING
 
         addSectionTitle(mainLayout, "Order monitoring")
 
@@ -102,15 +90,12 @@ class MainActivity : Activity() {
             marginParams(bottom = 16)
         )
 
-        // MONITORING DIAGNOSTIC PANEL
-
-        addSectionTitle(mainLayout, "Monitoring test")
+        addSectionTitle(mainLayout, "Live monitoring status")
 
         monitoringStatusText = TextView(this).apply {
-            text = "No Porter events received yet."
-            textSize = 14f
+            textSize = 15f
             setTextColor(textColor)
-            setPadding(dp(12), dp(12), dp(12), dp(12))
+            setPadding(dp(14), dp(14), dp(14), dp(14))
             setBackgroundColor(cardBackground)
         }
 
@@ -130,8 +115,6 @@ class MainActivity : Activity() {
             refreshButton,
             marginParams(bottom = 16)
         )
-
-        // ACCEPTANCE MODE
 
         addSectionTitle(mainLayout, "Acceptance mode")
 
@@ -162,8 +145,6 @@ class MainActivity : Activity() {
             marginParams(bottom = 20)
         )
 
-        // ORDER PREVIEW
-
         addSectionTitle(mainLayout, "Order preview")
 
         previewText = TextView(this).apply {
@@ -175,7 +156,6 @@ class MainActivity : Activity() {
                 Total distance: 10 km
                 Earnings per km: ₹25
             """.trimIndent()
-
             textSize = 15f
             setTextColor(textColor)
             setPadding(dp(16), dp(16), dp(16), dp(16))
@@ -186,8 +166,6 @@ class MainActivity : Activity() {
             previewText,
             marginParams(bottom = 20)
         )
-
-        // SAVE SETTINGS BUTTON
 
         val saveButton = Button(this).apply {
             text = "Save Settings"
@@ -208,79 +186,45 @@ class MainActivity : Activity() {
         )
     }
 
-    private fun addSectionTitle(
-        parent: LinearLayout,
-        heading: String
-    ) {
-
-        val textView = TextView(this).apply {
-            text = heading
-            textSize = 18f
-            setTextColor(darkBlue)
-            typeface = Typeface.DEFAULT_BOLD
-        }
-
-        parent.addView(
-            textView,
-            marginParams(top = 20, bottom = 10)
-        )
-    }
-
-    private fun addInfoText(
-        parent: LinearLayout,
-        value: String
-    ) {
-
-        val textView = TextView(this).apply {
-            text = value
-            textSize = 14f
-            setTextColor(textColor)
-            setPadding(dp(4), dp(5), dp(4), dp(5))
-        }
-
-        parent.addView(textView)
-    }
-
-    private fun addNumberField(
-        parent: LinearLayout,
-        label: String,
-        defaultValue: String
-    ): EditText {
-
-        val labelView = TextView(this).apply {
-            text = label
-            textSize = 14f
-            setTextColor(textColor)
-        }
-
-        parent.addView(
-            labelView,
-            marginParams(bottom = 6)
+    private fun refreshMonitoringStatus() {
+        val prefs = getSharedPreferences(
+            "porter_monitoring",
+            MODE_PRIVATE
         )
 
-        val editText = EditText(this).apply {
-            setText(defaultValue)
-            textSize = 16f
-            inputType =
-                InputType.TYPE_CLASS_NUMBER or
-                InputType.TYPE_NUMBER_FLAG_DECIMAL
-
-            setPadding(dp(12), dp(8), dp(12), dp(8))
-            setBackgroundColor(cardBackground)
-        }
-
-        parent.addView(
-            editText,
-            marginParams(bottom = 12)
+        val count = prefs.getInt("event_count", 0)
+        val active = prefs.getBoolean("porter_active", false)
+        val order = prefs.getBoolean("possible_order", false)
+        val status = prefs.getString(
+            "last_status",
+            "Waiting for service"
         )
 
-        return editText
-    }
+        val lastTime = prefs.getLong("last_event_time", 0L)
 
-    // SAVE SETTINGS
+        val timeText = if (lastTime > 0) {
+            java.text.SimpleDateFormat(
+                "dd MMM, hh:mm:ss a",
+                java.util.Locale.getDefault()
+            ).format(java.util.Date(lastTime))
+        } else {
+            "No events received"
+        }
+
+        monitoringStatusText.text = """
+            Accessibility events received: $count
+
+            Porter foreground: ${if (active) "YES" else "NO"}
+
+            Possible order detected: ${if (order) "YES" else "NO"}
+
+            Last event: $timeText
+
+            Latest status: $status
+        """.trimIndent()
+    }
 
     private fun saveSettings() {
-
         val minimumFare =
             minFareInput.text.toString().toIntOrNull()
 
@@ -304,12 +248,6 @@ class MainActivity : Activity() {
                 "Manual confirmation"
             }
 
-        Toast.makeText(
-            this,
-            "Settings validated successfully",
-            Toast.LENGTH_LONG
-        ).show()
-
         previewText.text = """
             Your settings
             Minimum fare: ₹$minimumFare
@@ -317,66 +255,90 @@ class MainActivity : Activity() {
             Monitoring: ${if (monitoringSwitch.isChecked) "Enabled" else "Disabled"}
             Mode: $selectedMode
         """.trimIndent()
+
+        Toast.makeText(
+            this,
+            "Settings validated successfully",
+            Toast.LENGTH_LONG
+        ).show()
     }
 
-    // REFRESH PORTER MONITORING STATUS
-
-    private fun refreshMonitoringStatus() {
-
-        val preferences = getSharedPreferences(
-            "porter_monitoring",
-            MODE_PRIVATE
-        )
-
-        val count = preferences.getInt("event_count", 0)
-
-        val lastTime = preferences.getLong(
-            "last_event_time",
-            0L
-        )
-
-        val eventType = preferences.getInt(
-            "last_event_type",
-            0
-        )
-
-        if (count == 0) {
-
-            monitoringStatusText.text =
-                "No Porter events received yet.\n\n" +
-                "Enable the accessibility service, " +
-                "open Porter, and try again."
-
-            return
+    private fun addSectionTitle(
+        parent: LinearLayout,
+        heading: String
+    ) {
+        val view = TextView(this).apply {
+            text = heading
+            textSize = 18f
+            setTextColor(darkBlue)
+            typeface = Typeface.DEFAULT_BOLD
         }
 
-        val formattedTime =
-            java.text.SimpleDateFormat(
-                "dd MMM yyyy, hh:mm:ss a",
-                java.util.Locale.getDefault()
-            ).format(java.util.Date(lastTime))
+        parent.addView(
+            view,
+            marginParams(top = 20, bottom = 10)
+        )
+    }
 
-        monitoringStatusText.text =
-            "Porter events detected: $count\n\n" +
-            "Last event: $formattedTime\n" +
-            "Event type: $eventType"
+    private fun addInfoText(
+        parent: LinearLayout,
+        value: String
+    ) {
+        val view = TextView(this).apply {
+            text = value
+            textSize = 14f
+            setTextColor(textColor)
+            setPadding(dp(4), dp(5), dp(4), dp(5))
+        }
+
+        parent.addView(view)
+    }
+
+    private fun addNumberField(
+        parent: LinearLayout,
+        label: String,
+        defaultValue: String
+    ): EditText {
+        val labelView = TextView(this).apply {
+            text = label
+            textSize = 14f
+            setTextColor(textColor)
+        }
+
+        parent.addView(
+            labelView,
+            marginParams(bottom = 6)
+        )
+
+        val editText = EditText(this).apply {
+            setText(defaultValue)
+            textSize = 16f
+            inputType =
+                InputType.TYPE_CLASS_NUMBER or
+                InputType.TYPE_NUMBER_FLAG_DECIMAL
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            setBackgroundColor(cardBackground)
+        }
+
+        parent.addView(
+            editText,
+            marginParams(bottom = 12)
+        )
+
+        return editText
     }
 
     override fun onResume() {
         super.onResume()
-
         if (::monitoringStatusText.isInitialized) {
             refreshMonitoringStatus()
         }
     }
 
-    // LAYOUT HELPERS
-
     private fun marginParams(
         top: Int = 0,
         bottom: Int = 0
     ): LinearLayout.LayoutParams {
-
         return LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT
