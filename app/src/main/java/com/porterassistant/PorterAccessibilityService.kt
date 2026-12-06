@@ -232,8 +232,6 @@ class PorterAccessibilityService : AccessibilityService() {
             return
         }
 
-        if (!isNewOffer) return
-
         val attemptedSignature = prefs.getString("last_attempt_signature", "")
 
         if (attemptedSignature == signature) return
