@@ -14,17 +14,26 @@ import java.util.Locale
 class MainActivity : Activity() {
 
     private val darkBlue = 0xFF173B63.toInt()
-    private val pageBackground = 0xFFF3F6FA.toInt()
-    private val cardBackground = 0xFFFFFFFF.toInt()
+    private val background = 0xFFF3F6FA.toInt()
+    private val white = 0xFFFFFFFF.toInt()
     private val textColor = 0xFF202B38.toInt()
     private val grey = 0xFF667085.toInt()
     private val green = 0xFF168C46.toInt()
     private val red = 0xFFBE2D2D.toInt()
 
-    private lateinit var minFareInput: EditText
-    private lateinit var maxPickupInput: EditText
-    private lateinit var monitoringStatusText: TextView
-    private lateinit var orderResultText: TextView
+    private lateinit var minFare: EditText
+    private lateinit var maxFare: EditText
+    private lateinit var maxPickup: EditText
+    private lateinit var rate150: EditText
+    private lateinit var rate200: EditText
+    private lateinit var rate300: EditText
+    private lateinit var rate400: EditText
+
+    private lateinit var monitoringSwitch: Switch
+    private lateinit var autoAcceptSwitch: Switch
+
+    private lateinit var statusText: TextView
+    private lateinit var offerText: TextView
     private lateinit var evaluationText: TextView
     private lateinit var historyText: TextView
 
@@ -36,419 +45,416 @@ class MainActivity : Activity() {
     private fun buildScreen() {
         val settings = getSharedPreferences("porter_settings", MODE_PRIVATE)
 
-        val scrollView = ScrollView(this)
-        scrollView.setBackgroundColor(pageBackground)
-
-        val mainLayout = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(24), dp(20), dp(24))
+        val scroll = ScrollView(this).apply {
+            setBackgroundColor(background)
         }
 
-        scrollView.addView(mainLayout)
-        setContentView(scrollView)
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(24), dp(20), dp(28))
+        }
+
+        scroll.addView(layout)
+        setContentView(scroll)
 
         val title = TextView(this).apply {
             text = "Porter Assistant"
-            textSize = 26f
+            textSize = 27f
             setTextColor(darkBlue)
             typeface = Typeface.DEFAULT_BOLD
         }
-        mainLayout.addView(title)
+        layout.addView(title)
 
-        addInfoText(mainLayout, "Order recognition and rule evaluation")
+        addInfo(layout, "Order recognition, evaluation and automation")
 
-        addSectionTitle(mainLayout, "Live monitoring status")
+        addSection(layout, "Monitoring controls")
 
-        monitoringStatusText = createCardText()
-        mainLayout.addView(
-            monitoringStatusText,
-            marginParams(bottom = 12)
-        )
-
-        addSectionTitle(mainLayout, "Last successfully recognized offer")
-
-        orderResultText = createCardText()
-        mainLayout.addView(
-            orderResultText,
-            marginParams(bottom = 12)
-        )
-
-        addSectionTitle(mainLayout, "Acceptance rule evaluation")
-
-        evaluationText = createCardText()
-        mainLayout.addView(
-            evaluationText,
-            marginParams(bottom = 12)
-        )
-
-        val refreshButton = Button(this).apply {
-            text = "Refresh recognition results"
-            setOnClickListener {
-                refreshMonitoringStatus()
-            }
+        monitoringSwitch = Switch(this).apply {
+            text = "Enable order monitoring"
+            textSize = 16f
+            setTextColor(textColor)
+            isChecked = settings.getBoolean("monitoring_enabled", true)
         }
+        layout.addView(monitoringSwitch, params(bottom = 12))
 
-        mainLayout.addView(
-            refreshButton,
-            marginParams(bottom = 12)
+        autoAcceptSwitch = Switch(this).apply {
+            text = "Enable automatic acceptance"
+            textSize = 16f
+            setTextColor(textColor)
+            isChecked = settings.getBoolean("auto_accept", false)
+        }
+        layout.addView(autoAcceptSwitch, params(bottom = 8))
+
+        addInfo(
+            layout,
+            "Automatic acceptance is disabled by default. Only qualified offers are considered."
         )
 
-        addSectionTitle(mainLayout, "Recent order history")
+        addSection(layout, "Live monitoring status")
+        statusText = card()
+        layout.addView(statusText, params(bottom = 12))
 
-        historyText = createCardText()
-        mainLayout.addView(
-            historyText,
-            marginParams(bottom = 12)
-        )
+        addSection(layout, "Last recognized offer")
+        offerText = card()
+        layout.addView(offerText, params(bottom = 12))
 
-        addSectionTitle(mainLayout, "Fare settings")
+        addSection(layout, "Acceptance rule evaluation")
+        evaluationText = card()
+        layout.addView(evaluationText, params(bottom = 12))
 
-        minFareInput = addNumberField(
-            mainLayout,
-            "Minimum order fare (₹)",
+        val refresh = Button(this).apply {
+            text = "Refresh recognition results"
+            setOnClickListener { refreshResults() }
+        }
+        layout.addView(refresh, params(bottom = 12))
+
+        addSection(layout, "Recent order history")
+        historyText = card()
+        layout.addView(historyText, params(bottom = 16))
+
+        addSection(layout, "Fare limits")
+
+        minFare = numberField(
+            layout,
+            "Minimum fare (₹)",
             settings.getInt("minimum_fare", 150).toString()
         )
 
-        addInfoText(mainLayout, "Minimum earnings per kilometre by fare")
-        addInfoText(mainLayout, "₹150–₹199 → ₹12/km")
-        addInfoText(mainLayout, "₹200–₹299 → ₹11/km")
-        addInfoText(mainLayout, "₹300–₹399 → ₹10.50/km")
-        addInfoText(mainLayout, "₹400 and above → ₹10/km")
+        maxFare = numberField(
+            layout,
+            "Maximum fare (₹) — leave blank for no limit",
+            settings.getInt("maximum_fare", 0).let {
+                if (it == 0) "" else it.toString()
+            }
+        )
 
-        addSectionTitle(mainLayout, "Pickup settings")
+        addSection(layout, "Pickup limit")
 
-        maxPickupInput = addNumberField(
-            mainLayout,
+        maxPickup = numberField(
+            layout,
             "Maximum pickup distance (km)",
             settings.getFloat("maximum_pickup", 5f).toString()
         )
 
-        addSectionTitle(mainLayout, "Acceptance mode")
+        addSection(layout, "Earnings per kilometre requirements")
+        addInfo(layout, "Set the minimum earnings/km for each fare range.")
 
-        val modeText = createCardText()
-        modeText.text = """
-            Current mode: Manual evaluation
-
-            The app currently evaluates and displays orders only.
-            Automatic acceptance has not been implemented.
-        """.trimIndent()
-
-        mainLayout.addView(
-            modeText,
-            marginParams(bottom = 16)
+        rate150 = numberField(
+            layout,
+            "Fare ₹150–₹199: minimum ₹/km",
+            settings.getFloat("rate_150_199", 12f).toString()
         )
 
-        val saveButton = Button(this).apply {
-            text = "Save Settings"
+        rate200 = numberField(
+            layout,
+            "Fare ₹200–₹299: minimum ₹/km",
+            settings.getFloat("rate_200_299", 11f).toString()
+        )
+
+        rate300 = numberField(
+            layout,
+            "Fare ₹300–₹399: minimum ₹/km",
+            settings.getFloat("rate_300_399", 10.5f).toString()
+        )
+
+        rate400 = numberField(
+            layout,
+            "Fare ₹400 and above: minimum ₹/km",
+            settings.getFloat("rate_400_plus", 10f).toString()
+        )
+
+        val save = Button(this).apply {
+            text = "Save All Settings"
             textSize = 16f
-            setTextColor(0xFFFFFFFF.toInt())
+            setTextColor(white)
             setBackgroundColor(darkBlue)
-            setOnClickListener {
-                saveSettings()
-            }
+            setOnClickListener { saveSettings() }
         }
 
-        mainLayout.addView(
-            saveButton,
-            ViewGroup.LayoutParams(
+        layout.addView(
+            save,
+            LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                dp(52)
+                dp(54)
             )
         )
 
-        refreshMonitoringStatus()
+        refreshResults()
     }
 
-    private fun refreshMonitoringStatus() {
-        val prefs = getSharedPreferences(
-            "porter_monitoring",
-            MODE_PRIVATE
+    private fun saveSettings() {
+        val minimum = minFare.text.toString().toIntOrNull()
+        val maximumText = maxFare.text.toString().trim()
+        val maximum = if (maximumText.isEmpty()) {
+            0
+        } else {
+            maximumText.toIntOrNull()
+        }
+
+        val pickup = maxPickup.text.toString().toFloatOrNull()
+        val r150 = rate150.text.toString().toFloatOrNull()
+        val r200 = rate200.text.toString().toFloatOrNull()
+        val r300 = rate300.text.toString().toFloatOrNull()
+        val r400 = rate400.text.toString().toFloatOrNull()
+
+        if (minimum == null || minimum <= 0) {
+            minFare.error = "Enter a valid minimum fare"
+            return
+        }
+
+        if (maximum == null || (maximum > 0 && maximum < minimum)) {
+            maxFare.error = "Maximum must be blank or at least the minimum"
+            return
+        }
+
+        if (pickup == null || pickup <= 0f) {
+            maxPickup.error = "Enter a valid pickup distance"
+            return
+        }
+
+        val rates = listOf(
+            rate150 to r150,
+            rate200 to r200,
+            rate300 to r300,
+            rate400 to r400
         )
+
+        for ((field, value) in rates) {
+            if (value == null || value < 0f) {
+                field.error = "Enter a valid rate"
+                return
+            }
+        }
+
+        getSharedPreferences("porter_settings", MODE_PRIVATE)
+            .edit()
+            .putInt("minimum_fare", minimum)
+            .putInt("maximum_fare", maximum)
+            .putFloat("maximum_pickup", pickup)
+            .putFloat("rate_150_199", r150!!)
+            .putFloat("rate_200_299", r200!!)
+            .putFloat("rate_300_399", r300!!)
+            .putFloat("rate_400_plus", r400!!)
+            .putBoolean("monitoring_enabled", monitoringSwitch.isChecked)
+            .putBoolean("auto_accept", autoAcceptSwitch.isChecked)
+            .apply()
+
+        Toast.makeText(
+            this,
+            "All settings saved",
+            Toast.LENGTH_LONG
+        ).show()
+
+        refreshResults()
+    }
+
+    private fun refreshResults() {
+        val prefs = getSharedPreferences("porter_monitoring", MODE_PRIVATE)
 
         val count = prefs.getInt("event_count", 0)
         val active = prefs.getBoolean("porter_active", false)
-        val possibleOrder = prefs.getBoolean("possible_order", false)
+        val possible = prefs.getBoolean("possible_order", false)
+        val status = prefs.getString("last_status", "Waiting for service")
 
-        val status = prefs.getString(
-            "last_status",
-            "Waiting for accessibility service"
-        )
+        val lastEvent = prefs.getLong("last_event_time", 0L)
+        val lastOrder = prefs.getLong("last_order_time", 0L)
 
-        val lastEventTime = prefs.getLong("last_event_time", 0L)
-        val lastOrderTime = prefs.getLong("last_order_time", 0L)
-
-        monitoringStatusText.text = """
+        statusText.text = """
             Accessibility service: ${if (active) "ACTIVE" else "WAITING / INACTIVE"}
+
+            Monitoring preference: ${if (monitoringSwitch.isChecked) "ON" else "OFF"}
+
+            Automatic acceptance preference: ${if (autoAcceptSwitch.isChecked) "ON" else "OFF"}
 
             Porter events received: $count
 
-            Latest event status:
+            Latest event contains a recognized offer: ${if (possible) "YES" else "NO"}
+
+            Latest status:
             $status
 
-            Last Porter event:
-            ${formatTime(lastEventTime)}
-
-            Latest event contains a recognized offer:
-            ${if (possibleOrder) "YES" else "NO"}
+            Last event: ${formatTime(lastEvent)}
         """.trimIndent()
 
-        if (lastOrderTime > 0L) {
+        if (lastOrder > 0L) {
             val fare = prefs.getFloat("fare", 0f).toDouble()
             val pickup = prefs.getFloat("pickup_distance", 0f).toDouble()
             val drop = prefs.getFloat("drop_distance", 0f).toDouble()
             val total = prefs.getFloat("total_distance", 0f).toDouble()
-            val earnings = prefs.getFloat("earnings_per_km", 0f).toDouble()
+            val rate = prefs.getFloat("earnings_per_km", 0f).toDouble()
 
-            orderResultText.text = """
+            offerText.text = """
                 SUCCESSFULLY EXTRACTED OFFER
 
-                Fare: ₹${formatNumber(fare)}
-
-                Pickup distance: ${formatNumber(pickup)} km
-
-                Drop distance: ${formatNumber(drop)} km
-
-                Total distance: ${formatNumber(total)} km
-
-                Earnings per kilometre: ₹${formatNumber(earnings)}
+                Fare: ₹${fmt(fare)}
+                Pickup: ${fmt(pickup)} km
+                Drop: ${fmt(drop)} km
+                Total distance: ${fmt(total)} km
+                Earnings/km: ₹${fmt(rate)}
 
                 Recognition time:
-                ${formatTime(lastOrderTime)}
+                ${formatTime(lastOrder)}
 
-                This is the last successfully recognized offer.
-                It may not be the currently displayed Porter offer.
+                This is the last successful extraction, not necessarily the current offer.
             """.trimIndent()
-
-            orderResultText.setTextColor(green)
+            offerText.setTextColor(green)
 
             val qualified = prefs.getBoolean("qualified", false)
-            val evaluation = prefs.getString(
-                "evaluation",
-                "Evaluation not available"
-            )
-
-            val requiredRate = prefs.getFloat("required_rate", 0f)
+            val evaluation = prefs.getString("evaluation", "Not available")
+            val required = prefs.getFloat("required_rate", 0f)
 
             evaluationText.text = """
                 RESULT: ${if (qualified) "QUALIFIED" else "REJECTED"}
 
-                Minimum fare rule: ${if (fare >= getMinimumFare()) "PASS" else "FAIL"}
+                Minimum fare: ${if (fare >= getIntSetting("minimum_fare", 150)) "PASS" else "FAIL"}
 
-                Pickup distance rule: ${if (pickup <= getMaximumPickup()) "PASS" else "FAIL"}
-
-                Required earnings/km: ${
-                    if (requiredRate > 0f) "₹${formatNumber(requiredRate.toDouble())}" else "No rate threshold for this fare"
+                Maximum fare: ${
+                    if (getIntSetting("maximum_fare", 0) == 0 ||
+                        fare <= getIntSetting("maximum_fare", 0)
+                    ) "PASS" else "FAIL"
                 }
 
-                Actual earnings/km: ₹${formatNumber(earnings)}
+                Pickup limit: ${
+                    if (pickup <= getFloatSetting("maximum_pickup", 5f)) "PASS" else "FAIL"
+                }
 
-                Reason:
-                $evaluation
+                Required earnings/km: ${
+                    if (required > 0) "₹${fmt(required.toDouble())}" else "No rate threshold"
+                }
 
-                No order has been accepted or skipped automatically.
+                Actual earnings/km: ₹${fmt(rate)}
+
+                Reason: $evaluation
+
+                Acceptance status:
+                ${prefs.getString("last_status", "Not attempted")}
             """.trimIndent()
 
-            evaluationText.setTextColor(
-                if (qualified) green else red
-            )
-
+            evaluationText.setTextColor(if (qualified) green else red)
         } else {
-            orderResultText.text =
-                "No offer has been successfully recognized yet."
-
-            evaluationText.text =
-                "Rule evaluation will appear after an offer is extracted."
-
-            orderResultText.setTextColor(textColor)
+            offerText.text = "No successfully extracted offer yet."
+            evaluationText.text = "Evaluation will appear after an offer is recognized."
+            offerText.setTextColor(textColor)
             evaluationText.setTextColor(textColor)
         }
 
         refreshHistory(prefs)
     }
 
-    private fun refreshHistory(
-        prefs: android.content.SharedPreferences
-    ) {
+    private fun refreshHistory(prefs: android.content.SharedPreferences) {
         val count = prefs.getInt("history_count", 0)
 
-        if (count <= 0) {
-            historyText.text = "No recognized offers in history yet."
+        if (count == 0) {
+            historyText.text = "No recognized offers yet."
             return
         }
 
         val output = StringBuilder()
 
         for (i in 0 until minOf(count, 5)) {
-            val record = prefs.getString("history_$i", null)
-                ?: continue
-
-            val fields = record.split("|")
-
-            if (fields.size < 8) continue
-
-            val fare = fields[0].toDoubleOrNull() ?: continue
-            val pickup = fields[1].toDoubleOrNull() ?: continue
-            val drop = fields[2].toDoubleOrNull() ?: continue
-            val total = fields[3].toDoubleOrNull() ?: continue
-            val rate = fields[4].toDoubleOrNull() ?: continue
-            val timestamp = fields[5].toLongOrNull() ?: 0L
-            val qualified = fields[6] == "YES"
-            val reason = fields[7]
+            val record = prefs.getString("history_$i", null) ?: continue
+            val f = record.split("|")
+            if (f.size < 8) continue
 
             output.append(
                 """
-                ${i + 1}. ${if (qualified) "QUALIFIED" else "REJECTED"}
-
-                Fare: ₹${formatNumber(fare)}
-                Pickup: ${formatNumber(pickup)} km
-                Drop: ${formatNumber(drop)} km
-                Total: ${formatNumber(total)} km
-                Earnings/km: ₹${formatNumber(rate)}
-                Time: ${formatTime(timestamp)}
-                $reason
+                ${i + 1}. ${if (f[6] == "YES") "QUALIFIED" else "REJECTED"}
+                Fare: ₹${f[0]}
+                Pickup: ${f[1]} km
+                Drop: ${f[2]} km
+                Total: ${f[3]} km
+                Earnings/km: ₹${f[4]}
+                Time: ${formatTime(f[5].toLongOrNull() ?: 0L)}
+                ${f[7]}
 
                 """.trimIndent()
             )
-
             output.append("\n\n")
         }
 
         historyText.text = output.toString().trim()
     }
 
-    private fun saveSettings() {
-        val minimumFare = minFareInput.text.toString().toIntOrNull()
-        val pickupDistance = maxPickupInput.text.toString().toFloatOrNull()
-
-        if (minimumFare == null || minimumFare <= 0) {
-            minFareInput.error = "Enter a valid minimum fare"
-            return
-        }
-
-        if (pickupDistance == null || pickupDistance <= 0f) {
-            maxPickupInput.error = "Enter a valid pickup distance"
-            return
-        }
-
-        getSharedPreferences("porter_settings", MODE_PRIVATE)
-            .edit()
-            .putInt("minimum_fare", minimumFare)
-            .putFloat("maximum_pickup", pickupDistance)
-            .apply()
-
-        Toast.makeText(
-            this,
-            "Settings saved successfully",
-            Toast.LENGTH_LONG
-        ).show()
-    }
-
-    private fun getMinimumFare(): Int {
+    private fun getIntSetting(key: String, default: Int): Int {
         return getSharedPreferences("porter_settings", MODE_PRIVATE)
-            .getInt("minimum_fare", 150)
+            .getInt(key, default)
     }
 
-    private fun getMaximumPickup(): Float {
+    private fun getFloatSetting(key: String, default: Float): Float {
         return getSharedPreferences("porter_settings", MODE_PRIVATE)
-            .getFloat("maximum_pickup", 5f)
+            .getFloat(key, default)
     }
 
-    private fun formatTime(timestamp: Long): String {
-        if (timestamp <= 0L) return "No event recorded"
-
+    private fun formatTime(value: Long): String {
+        if (value <= 0L) return "Not recorded"
         return SimpleDateFormat(
             "dd MMM yyyy, hh:mm:ss a",
             Locale.getDefault()
-        ).format(Date(timestamp))
+        ).format(Date(value))
     }
 
-    private fun formatNumber(value: Double): String {
-        return String.format(Locale.US, "%.2f", value)
-    }
+    private fun fmt(value: Double): String =
+        String.format(Locale.US, "%.2f", value)
 
-    private fun addSectionTitle(
-        parent: LinearLayout,
-        heading: String
-    ) {
+    private fun addSection(parent: LinearLayout, title: String) {
         val view = TextView(this).apply {
-            text = heading
-            textSize = 18f
+            text = title
+            textSize = 19f
             setTextColor(darkBlue)
             typeface = Typeface.DEFAULT_BOLD
         }
-
-        parent.addView(
-            view,
-            marginParams(top = 20, bottom = 10)
-        )
+        parent.addView(view, params(top = 20, bottom = 10))
     }
 
-    private fun addInfoText(
-        parent: LinearLayout,
-        value: String
-    ) {
+    private fun addInfo(parent: LinearLayout, value: String) {
         val view = TextView(this).apply {
             text = value
             textSize = 14f
-            setTextColor(textColor)
+            setTextColor(grey)
             setPadding(dp(4), dp(5), dp(4), dp(5))
         }
-
         parent.addView(view)
     }
 
-    private fun addNumberField(
+    private fun numberField(
         parent: LinearLayout,
         label: String,
-        defaultValue: String
+        value: String
     ): EditText {
         val labelView = TextView(this).apply {
             text = label
             textSize = 14f
             setTextColor(textColor)
         }
+        parent.addView(labelView, params(bottom = 5))
 
-        parent.addView(
-            labelView,
-            marginParams(bottom = 6)
-        )
-
-        val editText = EditText(this).apply {
-            setText(defaultValue)
+        val field = EditText(this).apply {
+            setText(value)
             textSize = 16f
-            inputType =
-                InputType.TYPE_CLASS_NUMBER or
-                    InputType.TYPE_NUMBER_FLAG_DECIMAL
+            inputType = InputType.TYPE_CLASS_NUMBER or
+                InputType.TYPE_NUMBER_FLAG_DECIMAL
             setPadding(dp(12), dp(8), dp(12), dp(8))
-            setBackgroundColor(cardBackground)
+            setBackgroundColor(white)
         }
-
-        parent.addView(
-            editText,
-            marginParams(bottom = 12)
-        )
-
-        return editText
+        parent.addView(field, params(bottom = 12))
+        return field
     }
 
-    private fun createCardText(): TextView {
+    private fun card(): TextView {
         return TextView(this).apply {
             textSize = 15f
             setTextColor(textColor)
             setPadding(dp(16), dp(16), dp(16), dp(16))
-            setBackgroundColor(cardBackground)
+            setBackgroundColor(white)
         }
     }
 
     override fun onResume() {
         super.onResume()
-
-        if (::monitoringStatusText.isInitialized) {
-            refreshMonitoringStatus()
-        }
+        if (::statusText.isInitialized) refreshResults()
     }
 
-    private fun marginParams(
+    private fun params(
         top: Int = 0,
         bottom: Int = 0
     ): LinearLayout.LayoutParams {
@@ -461,7 +467,6 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun dp(value: Int): Int {
-        return (value * resources.displayMetrics.density).toInt()
-    }
+    private fun dp(value: Int): Int =
+        (value * resources.displayMetrics.density).toInt()
 }
