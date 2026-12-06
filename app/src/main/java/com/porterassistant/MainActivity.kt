@@ -205,7 +205,6 @@ class MainActivity : Activity() {
             textSize = 16f
             inputType = InputType.TYPE_CLASS_NUMBER or
                 InputType.TYPE_NUMBER_FLAG_DECIMAL
-            singleLine = true
             setPadding(dp(12), dp(8), dp(12), dp(8))
             setBackgroundColor(cardBackground)
         }
