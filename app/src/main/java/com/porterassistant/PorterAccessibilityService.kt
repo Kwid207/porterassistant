@@ -2,9 +2,7 @@
 package com.porterassistant
 
 import android.accessibilityservice.AccessibilityService
-import android.accessibilityservice.GestureDescription
 import android.graphics.Color
-import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.Typeface
@@ -50,13 +48,14 @@ class PorterAccessibilityService : AccessibilityService() {
 
     private data class WindowData(
         val text: String,
-        val sliderBounds: Rect?
+        val sliderDiagnostic: String,
+        val sliderCount: Int
     )
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
-        saveStatus("Accessibility service connected")
+        saveStatus("Accessibility service connected - diagnostics only")
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -81,32 +80,58 @@ class PorterAccessibilityService : AccessibilityService() {
             return
         }
 
-        showIndicator("PORTER MONITORING ACTIVE", Color.rgb(22, 140, 70))
+        showIndicator(
+            "PORTER MONITORING ACTIVE",
+            Color.rgb(22, 140, 70)
+        )
 
         val windowData = readPorterWindowData(event)
+
+        prefs.edit()
+            .putString("slider_diagnostic", windowData.sliderDiagnostic)
+            .putInt("slider_candidate_count", windowData.sliderCount)
+            .apply()
+
+        if (windowData.sliderCount > 0) {
+            showIndicator(
+                "SLIDER CANDIDATE FOUND: ${windowData.sliderCount}",
+                Color.rgb(22, 100, 170)
+            )
+        }
+
         val order = parseOrder(windowData.text)
 
         if (order == null) {
+            val message = if (windowData.text.isBlank()) {
+                "Porter event received, but no readable window text"
+            } else {
+                "Porter window readable; no complete offer found"
+            }
+
             prefs.edit()
                 .putBoolean("possible_order", false)
                 .putString(
                     "last_status",
-                    if (windowData.text.isBlank()) {
-                        "Porter event received, but no readable window text"
-                    } else {
-                        "Porter window readable; no complete offer found"
-                    }
+                    "$message. Slider candidates: ${windowData.sliderCount}"
                 )
                 .apply()
+
+            if (windowData.sliderCount == 0) {
+                showIndicator(
+                    "NO SLIDER TEXT FOUND",
+                    Color.rgb(190, 120, 20)
+                )
+            }
+
             return
         }
 
-        processOrder(order, windowData.sliderBounds)
+        processOrder(order, windowData)
     }
 
     private fun processOrder(
         order: ParsedOrder,
-        sliderBounds: Rect?
+        windowData: WindowData
     ) {
         val prefs = getSharedPreferences("porter_monitoring", MODE_PRIVATE)
         val settings = getSharedPreferences("porter_settings", MODE_PRIVATE)
@@ -164,6 +189,7 @@ class PorterAccessibilityService : AccessibilityService() {
         }
 
         val qualified = failures.isEmpty()
+
         val evaluation = if (qualified) {
             "QUALIFIED"
         } else {
@@ -193,7 +219,10 @@ class PorterAccessibilityService : AccessibilityService() {
             .putFloat("required_rate", requiredRate.toFloat())
             .putBoolean("qualified", qualified)
             .putString("evaluation", evaluation)
-            .putString("last_status", "Offer extracted and evaluated")
+            .putString(
+                "last_status",
+                "Offer extracted and evaluated. Slider candidates: ${windowData.sliderCount}"
+            )
 
         if (isNewOffer) {
             editor
@@ -218,114 +247,43 @@ class PorterAccessibilityService : AccessibilityService() {
         }
 
         if (!qualified) {
-            showIndicator("OFFER REJECTED", Color.rgb(190, 45, 45))
+            showIndicator(
+                "OFFER REJECTED",
+                Color.rgb(190, 45, 45)
+            )
             return
         }
 
         val autoAccept = settings.getBoolean("auto_accept", false)
 
-        if (!autoAccept) {
+        val diagnosticStatus = if (windowData.sliderCount > 0) {
+            "Qualified offer. Slider candidate found. Diagnostics only - no swipe sent."
+        } else {
+            "Qualified offer. No slider candidate found. Diagnostics only - no swipe sent."
+        }
+
+        saveStatus(diagnosticStatus)
+
+        if (autoAccept) {
             showIndicator(
-                "OFFER QUALIFIED: ₹${format(rate)}/KM",
-                Color.rgb(22, 140, 70)
-            )
-            return
-        }
-
-        val attemptedSignature = prefs.getString("last_attempt_signature", "")
-
-        if (attemptedSignature == signature) return
-
-        if (sliderBounds == null) {
-            saveStatus("Qualified offer, but acceptance slider was not identified")
-            showIndicator("QUALIFIED - SLIDER NOT FOUND", Color.rgb(190, 120, 20))
-            return
-        }
-
-        prefs.edit()
-            .putString("last_attempt_signature", signature)
-            .putLong("last_attempt_time", now)
-            .putString("last_status", "Qualified offer: attempting slider gesture")
-            .apply()
-
-        performAcceptanceGesture(sliderBounds)
-    }
-
-    private fun performAcceptanceGesture(bounds: Rect) {
-        // Only use a wide, horizontal control with plausible slider dimensions.
-        val width = bounds.width()
-        val height = bounds.height()
-
-        if (width < 220 || height < 40 || height > 180 ||
-            width.toFloat() / height.toFloat() < 2.3f
-        ) {
-            saveStatus("Acceptance control bounds failed safety checks")
-            showIndicator("SLIDER BOUNDS UNSAFE", Color.rgb(190, 45, 45))
-            return
-        }
-
-        val startX = bounds.left + height / 2f
-        val endX = bounds.right - height / 2f
-        val centerY = bounds.centerY().toFloat()
-
-        if (endX <= startX) {
-            saveStatus("Invalid slider gesture coordinates")
-            return
-        }
-
-        val path = Path().apply {
-            moveTo(startX, centerY)
-            lineTo(endX, centerY)
-        }
-
-        val gesture = GestureDescription.Builder()
-            .addStroke(
-                GestureDescription.StrokeDescription(
-                    path,
-                    0,
-                    450
-                )
-            )
-            .build()
-
-        val dispatched = dispatchGesture(
-            gesture,
-            object : GestureResultCallback() {
-                override fun onCompleted(gestureDescription: GestureDescription?) {
-                    saveStatus(
-                        "Acceptance gesture completed; Porter confirmation not yet verified"
-                    )
-                    showIndicator(
-                        "GESTURE SENT - VERIFY PORTER",
-                        Color.rgb(22, 100, 170)
-                    )
-                }
-
-                override fun onCancelled(gestureDescription: GestureDescription?) {
-                    saveStatus("Acceptance gesture cancelled by Android")
-                    showIndicator(
-                        "GESTURE CANCELLED",
-                        Color.rgb(190, 45, 45)
-                    )
-                }
-            },
-            null
-        )
-
-        if (!dispatched) {
-            saveStatus("Android did not dispatch the acceptance gesture")
-            showIndicator(
-                "GESTURE NOT DISPATCHED",
-                Color.rgb(190, 45, 45)
+                "DIAGNOSTICS ONLY - NO SWIPE",
+                Color.rgb(190, 120, 20)
             )
         } else {
-            saveStatus("Acceptance gesture dispatched; awaiting callback")
+            showIndicator(
+                "QUALIFIED - DIAGNOSTICS ONLY",
+                Color.rgb(22, 140, 70)
+            )
         }
     }
 
-    private fun readPorterWindowData(event: AccessibilityEvent): WindowData {
+    private fun readPorterWindowData(
+        event: AccessibilityEvent
+    ): WindowData {
+
         val output = StringBuilder()
-        var sliderBounds: Rect? = null
+        val diagnostics = mutableListOf<String>()
+        val candidateCount = intArrayOf(0)
 
         try {
             for (window in windows) {
@@ -335,9 +293,11 @@ class PorterAccessibilityService : AccessibilityService() {
                     if (root.packageName?.toString() == porterPackage) {
                         collectText(root, output)
 
-                        if (sliderBounds == null) {
-                            sliderBounds = findSliderBounds(root)
-                        }
+                        collectSliderDiagnostics(
+                            root,
+                            diagnostics,
+                            candidateCount
+                        )
                     }
                 } finally {
                     root.recycle()
@@ -346,14 +306,23 @@ class PorterAccessibilityService : AccessibilityService() {
         } catch (_: Exception) {
         }
 
-        if (output.isEmpty()) {
+        if (output.isEmpty() || candidateCount[0] == 0) {
             val source = event.source
 
             if (source != null) {
                 try {
                     if (source.packageName?.toString() == porterPackage) {
-                        collectText(source, output)
-                        sliderBounds = findSliderBounds(source)
+                        if (output.isEmpty()) {
+                            collectText(source, output)
+                        }
+
+                        if (candidateCount[0] == 0) {
+                            collectSliderDiagnostics(
+                                source,
+                                diagnostics,
+                                candidateCount
+                            )
+                        }
                     }
                 } finally {
                     source.recycle()
@@ -361,14 +330,23 @@ class PorterAccessibilityService : AccessibilityService() {
             }
         }
 
-        if (output.isEmpty()) {
+        if (output.isEmpty() || candidateCount[0] == 0) {
             val root = rootInActiveWindow
 
             if (root != null) {
                 try {
                     if (root.packageName?.toString() == porterPackage) {
-                        collectText(root, output)
-                        sliderBounds = findSliderBounds(root)
+                        if (output.isEmpty()) {
+                            collectText(root, output)
+                        }
+
+                        if (candidateCount[0] == 0) {
+                            collectSliderDiagnostics(
+                                root,
+                                diagnostics,
+                                candidateCount
+                            )
+                        }
                     }
                 } finally {
                     root.recycle()
@@ -376,18 +354,34 @@ class PorterAccessibilityService : AccessibilityService() {
             }
         }
 
-        return WindowData(output.toString(), sliderBounds)
+        val diagnosticText = if (diagnostics.isEmpty()) {
+            "No accessibility node containing 'slide' or 'accept' was found."
+        } else {
+            diagnostics.joinToString("\n\n")
+        }
+
+        return WindowData(
+            output.toString(),
+            diagnosticText,
+            candidateCount[0]
+        )
     }
 
     private fun collectText(
         node: AccessibilityNodeInfo,
         output: StringBuilder
     ) {
-        node.text?.let { output.append(it).append(" ") }
-        node.contentDescription?.let { output.append(it).append(" ") }
+        node.text?.let {
+            output.append(it).append(" ")
+        }
+
+        node.contentDescription?.let {
+            output.append(it).append(" ")
+        }
 
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue
+
             try {
                 collectText(child, output)
             } finally {
@@ -396,62 +390,98 @@ class PorterAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun findSliderBounds(
-        node: AccessibilityNodeInfo
-    ): Rect? {
+    private fun collectSliderDiagnostics(
+        node: AccessibilityNodeInfo,
+        diagnostics: MutableList<String>,
+        candidateCount: IntArray
+    ) {
         val nodeText = (
             node.text?.toString().orEmpty() + " " +
                 node.contentDescription?.toString().orEmpty()
-            ).lowercase(Locale.ROOT)
+            ).trim()
 
-        if (nodeText.contains("accept")) {
-            var candidate: AccessibilityNodeInfo? = AccessibilityNodeInfo.obtain(node)
+        if (
+            nodeText.contains("slide", ignoreCase = true) ||
+            nodeText.contains("accept", ignoreCase = true)
+        ) {
+            candidateCount[0]++
 
-            try {
-                repeat(4) {
-                    val current = candidate ?: return null
-                    val rect = Rect()
-                    current.getBoundsInScreen(rect)
+            if (diagnostics.size < 10) {
+                val bounds = Rect()
+                node.getBoundsInScreen(bounds)
 
-                    val ratio = if (rect.height() > 0) {
-                        rect.width().toFloat() / rect.height()
-                    } else {
-                        0f
+                val parentBounds = mutableListOf<String>()
+                var parent: AccessibilityNodeInfo? = node.parent
+
+                try {
+                    repeat(3) {
+                        val current = parent ?: return@repeat
+
+                        val parentRect = Rect()
+                        current.getBoundsInScreen(parentRect)
+
+                        parentBounds.add(
+                            "Parent ${it + 1}: ${formatBounds(parentRect)}"
+                        )
+
+                        val next = current.parent
+                        current.recycle()
+                        parent = next
                     }
-
-                    if (rect.width() >= 220 &&
-                        rect.height() in 40..180 &&
-                        ratio >= 2.3f
-                    ) {
-                        return Rect(rect)
-                    }
-
-                    val parent = current.parent
-                    current.recycle()
-                    candidate = parent
+                } finally {
+                    parent?.recycle()
                 }
-            } finally {
-                candidate?.recycle()
+
+                val actions = try {
+                    node.actionList.joinToString(", ") {
+                        it.id.toString()
+                    }
+                } catch (_: Exception) {
+                    "Unavailable"
+                }
+
+                val details = """
+                    Candidate ${candidateCount[0]}
+                    Text/description: $nodeText
+                    Bounds: ${formatBounds(bounds)}
+                    Width: ${bounds.width()} px
+                    Height: ${bounds.height()} px
+                    Class: ${node.className}
+                    Clickable: ${node.isClickable}
+                    Enabled: ${node.isEnabled}
+                    Visible to user: ${node.isVisibleToUser}
+                    Actions: $actions
+                    ${parentBounds.joinToString("\n")}
+                """.trimIndent()
+
+                diagnostics.add(details)
             }
         }
 
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue
+
             try {
-                val result = findSliderBounds(child)
-                if (result != null) return result
+                collectSliderDiagnostics(
+                    child,
+                    diagnostics,
+                    candidateCount
+                )
             } finally {
                 child.recycle()
             }
         }
+    }
 
-        return null
+    private fun formatBounds(rect: Rect): String {
+        return "[${rect.left}, ${rect.top}, ${rect.right}, ${rect.bottom}]"
     }
 
     private fun parseOrder(text: String): ParsedOrder? {
         if (text.isBlank()) return null
 
         val fareMatch = fareRegex.find(text) ?: return null
+
         val fare = fareMatch.groupValues[1]
             .replace(",", "")
             .toDoubleOrNull() ?: return null
@@ -467,13 +497,17 @@ class PorterAccessibilityService : AccessibilityService() {
                 pickupMatch.range.last + 1,
                 dropMatch.range.first
             )
+
             dropSection = text.substring(dropMatch.range.last + 1)
         } else {
             dropSection = text.substring(
                 dropMatch.range.last + 1,
                 pickupMatch.range.first
             )
-            pickupSection = text.substring(pickupMatch.range.last + 1)
+
+            pickupSection = text.substring(
+                pickupMatch.range.last + 1
+            )
         }
 
         val pickup = distanceRegex.find(pickupSection)
@@ -504,11 +538,18 @@ class PorterAccessibilityService : AccessibilityService() {
 
         for (i in 3 downTo 0) {
             val old = prefs.getString("history_$i", null)
-            if (old != null) editor.putString("history_${i + 1}", old)
+            if (old != null) {
+                editor.putString("history_${i + 1}", old)
+            }
         }
 
         val record = listOf(
-            fare, pickup, drop, total, rate, timestamp,
+            fare,
+            pickup,
+            drop,
+            total,
+            rate,
+            timestamp,
             if (qualified) "YES" else "NO",
             evaluation.replace("|", "/")
         ).joinToString("|")
@@ -576,6 +617,7 @@ class PorterAccessibilityService : AccessibilityService() {
             } catch (_: Exception) {
             }
         }
+
         indicator = null
         super.onDestroy()
     }
