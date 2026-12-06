@@ -7,6 +7,9 @@ import android.graphics.Typeface
 import android.text.InputType
 import android.view.ViewGroup
 import android.widget.*
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 class MainActivity : Activity() {
 
@@ -14,13 +17,17 @@ class MainActivity : Activity() {
     private val pageBackground = 0xFFF3F6FA.toInt()
     private val cardBackground = 0xFFFFFFFF.toInt()
     private val textColor = 0xFF202B38.toInt()
+    private val green = 0xFF168C46.toInt()
+    private val grey = 0xFF667085.toInt()
 
     private lateinit var minFareInput: EditText
     private lateinit var maxPickupInput: EditText
     private lateinit var monitoringSwitch: Switch
     private lateinit var modeGroup: RadioGroup
-    private lateinit var previewText: TextView
+
+    private lateinit var orderResultText: TextView
     private lateinit var monitoringStatusText: TextView
+    private lateinit var recognitionStatusText: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -48,11 +55,44 @@ class MainActivity : Activity() {
         mainLayout.addView(title)
 
         val subtitle = TextView(this).apply {
-            text = "Configure your order preferences"
+            text = "Order recognition and acceptance preferences"
             textSize = 14f
-            setTextColor(0xFF667085.toInt())
+            setTextColor(grey)
         }
-        mainLayout.addView(subtitle, marginParams(bottom = 20))
+        mainLayout.addView(subtitle, marginParams(bottom = 12))
+
+        addSectionTitle(mainLayout, "Live order recognition")
+
+        recognitionStatusText = createCardText()
+        mainLayout.addView(
+            recognitionStatusText,
+            marginParams(bottom = 10)
+        )
+
+        addSectionTitle(mainLayout, "Latest recognized offer")
+
+        orderResultText = createCardText()
+        mainLayout.addView(
+            orderResultText,
+            marginParams(bottom = 10)
+        )
+
+        val refreshButton = Button(this).apply {
+            text = "Refresh recognition results"
+            setOnClickListener {
+                refreshMonitoringStatus()
+            }
+        }
+
+        mainLayout.addView(
+            refreshButton,
+            marginParams(bottom = 12)
+        )
+
+        addInfoText(
+            mainLayout,
+            "The values below are read from the last offer successfully extracted by the accessibility service."
+        )
 
         addSectionTitle(mainLayout, "Fare settings")
 
@@ -90,29 +130,11 @@ class MainActivity : Activity() {
             marginParams(bottom = 16)
         )
 
-        addSectionTitle(mainLayout, "Live monitoring status")
+        addSectionTitle(mainLayout, "Monitoring diagnostics")
 
-        monitoringStatusText = TextView(this).apply {
-            textSize = 15f
-            setTextColor(textColor)
-            setPadding(dp(14), dp(14), dp(14), dp(14))
-            setBackgroundColor(cardBackground)
-        }
-
+        monitoringStatusText = createCardText()
         mainLayout.addView(
             monitoringStatusText,
-            marginParams(bottom = 10)
-        )
-
-        val refreshButton = Button(this).apply {
-            text = "Refresh monitoring status"
-            setOnClickListener {
-                refreshMonitoringStatus()
-            }
-        }
-
-        mainLayout.addView(
-            refreshButton,
             marginParams(bottom = 16)
         )
 
@@ -145,28 +167,6 @@ class MainActivity : Activity() {
             marginParams(bottom = 20)
         )
 
-        addSectionTitle(mainLayout, "Order preview")
-
-        previewText = TextView(this).apply {
-            text = """
-                Example order
-                Fare: ₹250
-                Pickup distance: 2 km
-                Drop distance: 8 km
-                Total distance: 10 km
-                Earnings per km: ₹25
-            """.trimIndent()
-            textSize = 15f
-            setTextColor(textColor)
-            setPadding(dp(16), dp(16), dp(16), dp(16))
-            setBackgroundColor(cardBackground)
-        }
-
-        mainLayout.addView(
-            previewText,
-            marginParams(bottom = 20)
-        )
-
         val saveButton = Button(this).apply {
             text = "Save Settings"
             textSize = 16f
@@ -184,6 +184,8 @@ class MainActivity : Activity() {
                 dp(52)
             )
         )
+
+        refreshMonitoringStatus()
     }
 
     private fun refreshMonitoringStatus() {
@@ -194,34 +196,96 @@ class MainActivity : Activity() {
 
         val count = prefs.getInt("event_count", 0)
         val active = prefs.getBoolean("porter_active", false)
-        val order = prefs.getBoolean("possible_order", false)
+        val possibleOrder = prefs.getBoolean("possible_order", false)
+
         val status = prefs.getString(
             "last_status",
-            "Waiting for service"
+            "Waiting for accessibility service"
         )
 
-        val lastTime = prefs.getLong("last_event_time", 0L)
+        val lastEventTime = prefs.getLong(
+            "last_event_time",
+            0L
+        )
 
-        val timeText = if (lastTime > 0) {
-            java.text.SimpleDateFormat(
-                "dd MMM, hh:mm:ss a",
-                java.util.Locale.getDefault()
-            ).format(java.util.Date(lastTime))
-        } else {
-            "No events received"
-        }
+        val lastOrderTime = prefs.getLong(
+            "last_order_time",
+            0L
+        )
 
-        monitoringStatusText.text = """
-            Accessibility events received: $count
+        val eventTimeText = formatTime(lastEventTime)
+        val orderTimeText = formatTime(lastOrderTime)
 
-            Porter foreground: ${if (active) "YES" else "NO"}
+        recognitionStatusText.text = """
+            SERVICE STATUS
 
-            Possible order detected: ${if (order) "YES" else "NO"}
+            Porter monitoring: ${if (active) "ACTIVE" else "Waiting / inactive"}
 
-            Last event: $timeText
+            Porter events received: $count
 
-            Latest status: $status
+            Latest service message:
+            $status
+
+            Last Porter event:
+            $eventTimeText
+
+            Current possible-order flag:
+            ${if (possibleOrder) "YES" else "NO"}
         """.trimIndent()
+
+        if (lastOrderTime > 0L) {
+            val fare = prefs.getFloat("fare", 0f).toDouble()
+            val pickup = prefs.getFloat("pickup_distance", 0f).toDouble()
+            val drop = prefs.getFloat("drop_distance", 0f).toDouble()
+            val total = prefs.getFloat("total_distance", 0f).toDouble()
+            val earnings = prefs.getFloat("earnings_per_km", 0f).toDouble()
+
+            orderResultText.text = """
+                <escape>✓</escape> OFFER TEXT SUCCESSFULLY EXTRACTED
+
+                Fare: ₹${formatNumber(fare)}
+
+                Pickup distance: ${formatNumber(pickup)} km
+
+                Drop distance: ${formatNumber(drop)} km
+
+                Total distance: ${formatNumber(total)} km
+
+                Earning per kilometre: ₹${formatNumber(earnings)}
+
+                Recognition time: $orderTimeText
+
+                Source: Porter accessibility window
+            """.trimIndent()
+
+            orderResultText.setTextColor(green)
+
+        } else {
+            orderResultText.text = """
+                NO OFFER RECOGNIZED YET
+
+                Waiting for a Porter offer pop-up.
+
+                When the service successfully extracts an offer, its fare and distance details will appear here.
+
+                No sample values are being displayed as real results.
+            """.trimIndent()
+
+            orderResultText.setTextColor(textColor)
+        }
+    }
+
+    private fun formatTime(timestamp: Long): String {
+        if (timestamp <= 0L) return "No event recorded"
+
+        return SimpleDateFormat(
+            "dd MMM yyyy, hh:mm:ss a",
+            Locale.getDefault()
+        ).format(Date(timestamp))
+    }
+
+    private fun formatNumber(value: Double): String {
+        return String.format(Locale.US, "%.2f", value)
     }
 
     private fun saveSettings() {
@@ -247,14 +311,6 @@ class MainActivity : Activity() {
             } else {
                 "Manual confirmation"
             }
-
-        previewText.text = """
-            Your settings
-            Minimum fare: ₹$minimumFare
-            Maximum pickup distance: $pickupDistance km
-            Monitoring: ${if (monitoringSwitch.isChecked) "Enabled" else "Disabled"}
-            Mode: $selectedMode
-        """.trimIndent()
 
         Toast.makeText(
             this,
@@ -315,7 +371,7 @@ class MainActivity : Activity() {
             textSize = 16f
             inputType =
                 InputType.TYPE_CLASS_NUMBER or
-                InputType.TYPE_NUMBER_FLAG_DECIMAL
+                    InputType.TYPE_NUMBER_FLAG_DECIMAL
             setPadding(dp(12), dp(8), dp(12), dp(8))
             setBackgroundColor(cardBackground)
         }
@@ -328,8 +384,18 @@ class MainActivity : Activity() {
         return editText
     }
 
+    private fun createCardText(): TextView {
+        return TextView(this).apply {
+            textSize = 15f
+            setTextColor(textColor)
+            setPadding(dp(16), dp(16), dp(16), dp(16))
+            setBackgroundColor(cardBackground)
+        }
+    }
+
     override fun onResume() {
         super.onResume()
+
         if (::monitoringStatusText.isInitialized) {
             refreshMonitoringStatus()
         }
