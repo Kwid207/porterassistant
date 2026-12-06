@@ -1,10 +1,10 @@
+
 package com.porterassistant
 
 import android.app.Activity
 import android.os.Bundle
 import android.graphics.Typeface
 import android.text.InputType
-import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.*
 
@@ -20,6 +20,7 @@ class MainActivity : Activity() {
     private lateinit var monitoringSwitch: Switch
     private lateinit var modeGroup: RadioGroup
     private lateinit var previewText: TextView
+    private lateinit var monitoringStatusText: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -27,6 +28,7 @@ class MainActivity : Activity() {
     }
 
     private fun buildScreen() {
+
         val scrollView = ScrollView(this)
         scrollView.setBackgroundColor(pageBackground)
 
@@ -44,6 +46,7 @@ class MainActivity : Activity() {
             setTextColor(darkBlue)
             typeface = Typeface.DEFAULT_BOLD
         }
+
         mainLayout.addView(title)
 
         val subtitle = TextView(this).apply {
@@ -51,7 +54,13 @@ class MainActivity : Activity() {
             textSize = 14f
             setTextColor(0xFF667085.toInt())
         }
-        mainLayout.addView(subtitle, marginParams(bottom = 20))
+
+        mainLayout.addView(
+            subtitle,
+            marginParams(bottom = 20)
+        )
+
+        // FARE SETTINGS
 
         addSectionTitle(mainLayout, "Fare settings")
 
@@ -61,15 +70,13 @@ class MainActivity : Activity() {
             "150"
         )
 
-        addInfoText(
-            mainLayout,
-            "Fare per kilometre"
-        )
-
+        addInfoText(mainLayout, "Fare per kilometre")
         addInfoText(mainLayout, "₹150–₹199  →  ₹12/km")
         addInfoText(mainLayout, "₹200–₹299  →  ₹11/km")
         addInfoText(mainLayout, "₹300–₹399  →  ₹10.50/km")
         addInfoText(mainLayout, "₹400 and above  →  ₹10/km")
+
+        // PICKUP SETTINGS
 
         addSectionTitle(mainLayout, "Pickup settings")
 
@@ -79,6 +86,8 @@ class MainActivity : Activity() {
             "5"
         )
 
+        // ORDER MONITORING
+
         addSectionTitle(mainLayout, "Order monitoring")
 
         monitoringSwitch = Switch(this).apply {
@@ -87,7 +96,42 @@ class MainActivity : Activity() {
             setTextColor(textColor)
             isChecked = false
         }
-        mainLayout.addView(monitoringSwitch, marginParams(bottom = 16))
+
+        mainLayout.addView(
+            monitoringSwitch,
+            marginParams(bottom = 16)
+        )
+
+        // MONITORING DIAGNOSTIC PANEL
+
+        addSectionTitle(mainLayout, "Monitoring test")
+
+        monitoringStatusText = TextView(this).apply {
+            text = "No Porter events received yet."
+            textSize = 14f
+            setTextColor(textColor)
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            setBackgroundColor(cardBackground)
+        }
+
+        mainLayout.addView(
+            monitoringStatusText,
+            marginParams(bottom = 10)
+        )
+
+        val refreshButton = Button(this).apply {
+            text = "Refresh monitoring status"
+            setOnClickListener {
+                refreshMonitoringStatus()
+            }
+        }
+
+        mainLayout.addView(
+            refreshButton,
+            marginParams(bottom = 16)
+        )
+
+        // ACCEPTANCE MODE
 
         addSectionTitle(mainLayout, "Acceptance mode")
 
@@ -112,20 +156,26 @@ class MainActivity : Activity() {
 
         modeGroup.addView(manualOption)
         modeGroup.addView(automaticOption)
-        mainLayout.addView(modeGroup, marginParams(bottom = 20))
+
+        mainLayout.addView(
+            modeGroup,
+            marginParams(bottom = 20)
+        )
+
+        // ORDER PREVIEW
 
         addSectionTitle(mainLayout, "Order preview")
 
         previewText = TextView(this).apply {
             text = """
                 Example order
-
                 Fare: ₹250
                 Pickup distance: 2 km
                 Drop distance: 8 km
                 Total distance: 10 km
                 Earnings per km: ₹25
             """.trimIndent()
+
             textSize = 15f
             setTextColor(textColor)
             setPadding(dp(16), dp(16), dp(16), dp(16))
@@ -136,6 +186,8 @@ class MainActivity : Activity() {
             previewText,
             marginParams(bottom = 20)
         )
+
+        // SAVE SETTINGS BUTTON
 
         val saveButton = Button(this).apply {
             text = "Save Settings"
@@ -160,6 +212,7 @@ class MainActivity : Activity() {
         parent: LinearLayout,
         heading: String
     ) {
+
         val textView = TextView(this).apply {
             text = heading
             textSize = 18f
@@ -177,6 +230,7 @@ class MainActivity : Activity() {
         parent: LinearLayout,
         value: String
     ) {
+
         val textView = TextView(this).apply {
             text = value
             textSize = 14f
@@ -192,19 +246,25 @@ class MainActivity : Activity() {
         label: String,
         defaultValue: String
     ): EditText {
+
         val labelView = TextView(this).apply {
             text = label
             textSize = 14f
             setTextColor(textColor)
         }
 
-        parent.addView(labelView, marginParams(bottom = 6))
+        parent.addView(
+            labelView,
+            marginParams(bottom = 6)
+        )
 
         val editText = EditText(this).apply {
             setText(defaultValue)
             textSize = 16f
-            inputType = InputType.TYPE_CLASS_NUMBER or
+            inputType =
+                InputType.TYPE_CLASS_NUMBER or
                 InputType.TYPE_NUMBER_FLAG_DECIMAL
+
             setPadding(dp(12), dp(8), dp(12), dp(8))
             setBackgroundColor(cardBackground)
         }
@@ -217,9 +277,15 @@ class MainActivity : Activity() {
         return editText
     }
 
+    // SAVE SETTINGS
+
     private fun saveSettings() {
-        val minimumFare = minFareInput.text.toString().toIntOrNull()
-        val pickupDistance = maxPickupInput.text.toString().toFloatOrNull()
+
+        val minimumFare =
+            minFareInput.text.toString().toIntOrNull()
+
+        val pickupDistance =
+            maxPickupInput.text.toString().toFloatOrNull()
 
         if (minimumFare == null || minimumFare <= 0) {
             minFareInput.error = "Enter a valid minimum fare"
@@ -246,7 +312,6 @@ class MainActivity : Activity() {
 
         previewText.text = """
             Your settings
-
             Minimum fare: ₹$minimumFare
             Maximum pickup distance: $pickupDistance km
             Monitoring: ${if (monitoringSwitch.isChecked) "Enabled" else "Disabled"}
@@ -254,10 +319,64 @@ class MainActivity : Activity() {
         """.trimIndent()
     }
 
+    // REFRESH PORTER MONITORING STATUS
+
+    private fun refreshMonitoringStatus() {
+
+        val preferences = getSharedPreferences(
+            "porter_monitoring",
+            MODE_PRIVATE
+        )
+
+        val count = preferences.getInt("event_count", 0)
+
+        val lastTime = preferences.getLong(
+            "last_event_time",
+            0L
+        )
+
+        val eventType = preferences.getInt(
+            "last_event_type",
+            0
+        )
+
+        if (count == 0) {
+
+            monitoringStatusText.text =
+                "No Porter events received yet.\n\n" +
+                "Enable the accessibility service, " +
+                "open Porter, and try again."
+
+            return
+        }
+
+        val formattedTime =
+            java.text.SimpleDateFormat(
+                "dd MMM yyyy, hh:mm:ss a",
+                java.util.Locale.getDefault()
+            ).format(java.util.Date(lastTime))
+
+        monitoringStatusText.text =
+            "Porter events detected: $count\n\n" +
+            "Last event: $formattedTime\n" +
+            "Event type: $eventType"
+    }
+
+    override fun onResume() {
+        super.onResume()
+
+        if (::monitoringStatusText.isInitialized) {
+            refreshMonitoringStatus()
+        }
+    }
+
+    // LAYOUT HELPERS
+
     private fun marginParams(
         top: Int = 0,
         bottom: Int = 0
     ): LinearLayout.LayoutParams {
+
         return LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT
@@ -268,6 +387,8 @@ class MainActivity : Activity() {
     }
 
     private fun dp(value: Int): Int {
-        return (value * resources.displayMetrics.density).toInt()
+        return (
+            value * resources.displayMetrics.density
+        ).toInt()
     }
 }
