@@ -17,17 +17,16 @@ class MainActivity : Activity() {
     private val pageBackground = 0xFFF3F6FA.toInt()
     private val cardBackground = 0xFFFFFFFF.toInt()
     private val textColor = 0xFF202B38.toInt()
-    private val green = 0xFF168C46.toInt()
     private val grey = 0xFF667085.toInt()
+    private val green = 0xFF168C46.toInt()
+    private val red = 0xFFBE2D2D.toInt()
 
     private lateinit var minFareInput: EditText
     private lateinit var maxPickupInput: EditText
-    private lateinit var monitoringSwitch: Switch
-    private lateinit var modeGroup: RadioGroup
-
-    private lateinit var orderResultText: TextView
     private lateinit var monitoringStatusText: TextView
-    private lateinit var recognitionStatusText: TextView
+    private lateinit var orderResultText: TextView
+    private lateinit var evaluationText: TextView
+    private lateinit var historyText: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -35,6 +34,8 @@ class MainActivity : Activity() {
     }
 
     private fun buildScreen() {
+        val settings = getSharedPreferences("porter_settings", MODE_PRIVATE)
+
         val scrollView = ScrollView(this)
         scrollView.setBackgroundColor(pageBackground)
 
@@ -54,27 +55,30 @@ class MainActivity : Activity() {
         }
         mainLayout.addView(title)
 
-        val subtitle = TextView(this).apply {
-            text = "Order recognition and acceptance preferences"
-            textSize = 14f
-            setTextColor(grey)
-        }
-        mainLayout.addView(subtitle, marginParams(bottom = 12))
+        addInfoText(mainLayout, "Order recognition and rule evaluation")
 
-        addSectionTitle(mainLayout, "Live order recognition")
+        addSectionTitle(mainLayout, "Live monitoring status")
 
-        recognitionStatusText = createCardText()
+        monitoringStatusText = createCardText()
         mainLayout.addView(
-            recognitionStatusText,
-            marginParams(bottom = 10)
+            monitoringStatusText,
+            marginParams(bottom = 12)
         )
 
-        addSectionTitle(mainLayout, "Latest recognized offer")
+        addSectionTitle(mainLayout, "Last successfully recognized offer")
 
         orderResultText = createCardText()
         mainLayout.addView(
             orderResultText,
-            marginParams(bottom = 10)
+            marginParams(bottom = 12)
+        )
+
+        addSectionTitle(mainLayout, "Acceptance rule evaluation")
+
+        evaluationText = createCardText()
+        mainLayout.addView(
+            evaluationText,
+            marginParams(bottom = 12)
         )
 
         val refreshButton = Button(this).apply {
@@ -89,9 +93,12 @@ class MainActivity : Activity() {
             marginParams(bottom = 12)
         )
 
-        addInfoText(
-            mainLayout,
-            "The values below are read from the last offer successfully extracted by the accessibility service."
+        addSectionTitle(mainLayout, "Recent order history")
+
+        historyText = createCardText()
+        mainLayout.addView(
+            historyText,
+            marginParams(bottom = 12)
         )
 
         addSectionTitle(mainLayout, "Fare settings")
@@ -99,10 +106,10 @@ class MainActivity : Activity() {
         minFareInput = addNumberField(
             mainLayout,
             "Minimum order fare (₹)",
-            "150"
+            settings.getInt("minimum_fare", 150).toString()
         )
 
-        addInfoText(mainLayout, "Fare per kilometre")
+        addInfoText(mainLayout, "Minimum earnings per kilometre by fare")
         addInfoText(mainLayout, "₹150–₹199 → ₹12/km")
         addInfoText(mainLayout, "₹200–₹299 → ₹11/km")
         addInfoText(mainLayout, "₹300–₹399 → ₹10.50/km")
@@ -113,58 +120,22 @@ class MainActivity : Activity() {
         maxPickupInput = addNumberField(
             mainLayout,
             "Maximum pickup distance (km)",
-            "5"
-        )
-
-        addSectionTitle(mainLayout, "Order monitoring")
-
-        monitoringSwitch = Switch(this).apply {
-            text = "Enable order monitoring"
-            textSize = 16f
-            setTextColor(textColor)
-            isChecked = false
-        }
-
-        mainLayout.addView(
-            monitoringSwitch,
-            marginParams(bottom = 16)
-        )
-
-        addSectionTitle(mainLayout, "Monitoring diagnostics")
-
-        monitoringStatusText = createCardText()
-        mainLayout.addView(
-            monitoringStatusText,
-            marginParams(bottom = 16)
+            settings.getFloat("maximum_pickup", 5f).toString()
         )
 
         addSectionTitle(mainLayout, "Acceptance mode")
 
-        modeGroup = RadioGroup(this).apply {
-            orientation = RadioGroup.VERTICAL
-        }
+        val modeText = createCardText()
+        modeText.text = """
+            Current mode: Manual evaluation
 
-        val manualOption = RadioButton(this).apply {
-            id = 1
-            text = "Manual confirmation"
-            textSize = 15f
-            setTextColor(textColor)
-            isChecked = true
-        }
-
-        val automaticOption = RadioButton(this).apply {
-            id = 2
-            text = "Automatic acceptance"
-            textSize = 15f
-            setTextColor(textColor)
-        }
-
-        modeGroup.addView(manualOption)
-        modeGroup.addView(automaticOption)
+            The app currently evaluates and displays orders only.
+            Automatic acceptance has not been implemented.
+        """.trimIndent()
 
         mainLayout.addView(
-            modeGroup,
-            marginParams(bottom = 20)
+            modeText,
+            marginParams(bottom = 16)
         )
 
         val saveButton = Button(this).apply {
@@ -203,33 +174,21 @@ class MainActivity : Activity() {
             "Waiting for accessibility service"
         )
 
-        val lastEventTime = prefs.getLong(
-            "last_event_time",
-            0L
-        )
+        val lastEventTime = prefs.getLong("last_event_time", 0L)
+        val lastOrderTime = prefs.getLong("last_order_time", 0L)
 
-        val lastOrderTime = prefs.getLong(
-            "last_order_time",
-            0L
-        )
-
-        val eventTimeText = formatTime(lastEventTime)
-        val orderTimeText = formatTime(lastOrderTime)
-
-        recognitionStatusText.text = """
-            SERVICE STATUS
-
-            Porter monitoring: ${if (active) "ACTIVE" else "Waiting / inactive"}
+        monitoringStatusText.text = """
+            Accessibility service: ${if (active) "ACTIVE" else "WAITING / INACTIVE"}
 
             Porter events received: $count
 
-            Latest service message:
+            Latest event status:
             $status
 
             Last Porter event:
-            $eventTimeText
+            ${formatTime(lastEventTime)}
 
-            Current possible-order flag:
+            Latest event contains a recognized offer:
             ${if (possibleOrder) "YES" else "NO"}
         """.trimIndent()
 
@@ -241,7 +200,7 @@ class MainActivity : Activity() {
             val earnings = prefs.getFloat("earnings_per_km", 0f).toDouble()
 
             orderResultText.text = """
-                <escape>✓</escape> OFFER TEXT SUCCESSFULLY EXTRACTED
+                SUCCESSFULLY EXTRACTED OFFER
 
                 Fare: ₹${formatNumber(fare)}
 
@@ -251,28 +210,147 @@ class MainActivity : Activity() {
 
                 Total distance: ${formatNumber(total)} km
 
-                Earning per kilometre: ₹${formatNumber(earnings)}
+                Earnings per kilometre: ₹${formatNumber(earnings)}
 
-                Recognition time: $orderTimeText
+                Recognition time:
+                ${formatTime(lastOrderTime)}
 
-                Source: Porter accessibility window
+                This is the last successfully recognized offer.
+                It may not be the currently displayed Porter offer.
             """.trimIndent()
 
             orderResultText.setTextColor(green)
 
-        } else {
-            orderResultText.text = """
-                NO OFFER RECOGNIZED YET
+            val qualified = prefs.getBoolean("qualified", false)
+            val evaluation = prefs.getString(
+                "evaluation",
+                "Evaluation not available"
+            )
 
-                Waiting for a Porter offer pop-up.
+            val requiredRate = prefs.getFloat("required_rate", 0f)
 
-                When the service successfully extracts an offer, its fare and distance details will appear here.
+            evaluationText.text = """
+                RESULT: ${if (qualified) "QUALIFIED" else "REJECTED"}
 
-                No sample values are being displayed as real results.
+                Minimum fare rule: ${if (fare >= getMinimumFare()) "PASS" else "FAIL"}
+
+                Pickup distance rule: ${if (pickup <= getMaximumPickup()) "PASS" else "FAIL"}
+
+                Required earnings/km: ${
+                    if (requiredRate > 0f) "₹${formatNumber(requiredRate.toDouble())}" else "No rate threshold for this fare"
+                }
+
+                Actual earnings/km: ₹${formatNumber(earnings)}
+
+                Reason:
+                $evaluation
+
+                No order has been accepted or skipped automatically.
             """.trimIndent()
 
+            evaluationText.setTextColor(
+                if (qualified) green else red
+            )
+
+        } else {
+            orderResultText.text =
+                "No offer has been successfully recognized yet."
+
+            evaluationText.text =
+                "Rule evaluation will appear after an offer is extracted."
+
             orderResultText.setTextColor(textColor)
+            evaluationText.setTextColor(textColor)
         }
+
+        refreshHistory(prefs)
+    }
+
+    private fun refreshHistory(
+        prefs: android.content.SharedPreferences
+    ) {
+        val count = prefs.getInt("history_count", 0)
+
+        if (count <= 0) {
+            historyText.text = "No recognized offers in history yet."
+            return
+        }
+
+        val output = StringBuilder()
+
+        for (i in 0 until minOf(count, 5)) {
+            val record = prefs.getString("history_$i", null)
+                ?: continue
+
+            val fields = record.split("|")
+
+            if (fields.size < 8) continue
+
+            val fare = fields[0].toDoubleOrNull() ?: continue
+            val pickup = fields[1].toDoubleOrNull() ?: continue
+            val drop = fields[2].toDoubleOrNull() ?: continue
+            val total = fields[3].toDoubleOrNull() ?: continue
+            val rate = fields[4].toDoubleOrNull() ?: continue
+            val timestamp = fields[5].toLongOrNull() ?: 0L
+            val qualified = fields[6] == "YES"
+            val reason = fields[7]
+
+            output.append(
+                """
+                ${i + 1}. ${if (qualified) "QUALIFIED" else "REJECTED"}
+
+                Fare: ₹${formatNumber(fare)}
+                Pickup: ${formatNumber(pickup)} km
+                Drop: ${formatNumber(drop)} km
+                Total: ${formatNumber(total)} km
+                Earnings/km: ₹${formatNumber(rate)}
+                Time: ${formatTime(timestamp)}
+                $reason
+
+                """.trimIndent()
+            )
+
+            output.append("\n\n")
+        }
+
+        historyText.text = output.toString().trim()
+    }
+
+    private fun saveSettings() {
+        val minimumFare = minFareInput.text.toString().toIntOrNull()
+        val pickupDistance = maxPickupInput.text.toString().toFloatOrNull()
+
+        if (minimumFare == null || minimumFare <= 0) {
+            minFareInput.error = "Enter a valid minimum fare"
+            return
+        }
+
+        if (pickupDistance == null || pickupDistance <= 0f) {
+            maxPickupInput.error = "Enter a valid pickup distance"
+            return
+        }
+
+        getSharedPreferences("porter_settings", MODE_PRIVATE)
+            .edit()
+            .putInt("minimum_fare", minimumFare)
+            .putFloat("maximum_pickup", pickupDistance)
+            .apply()
+
+        Toast.makeText(
+            this,
+            "Settings saved successfully",
+            Toast.LENGTH_LONG
+        ).show()
+    }
+
+    private fun getMinimumFare(): Int {
+        return getSharedPreferences("porter_settings", MODE_PRIVATE)
+            .getInt("minimum_fare", 150)
+    }
+
+    private fun getMaximumPickup(): Float {
+        return getSharedPreferences("porter_settings", MODE_PRIVATE)
+            .getFloat("maximum_pickup", 5f)
     }
 
     private fun formatTime(timestamp: Long): String {
@@ -286,37 +364,6 @@ class MainActivity : Activity() {
 
     private fun formatNumber(value: Double): String {
         return String.format(Locale.US, "%.2f", value)
-    }
-
-    private fun saveSettings() {
-        val minimumFare =
-            minFareInput.text.toString().toIntOrNull()
-
-        val pickupDistance =
-            maxPickupInput.text.toString().toFloatOrNull()
-
-        if (minimumFare == null || minimumFare <= 0) {
-            minFareInput.error = "Enter a valid minimum fare"
-            return
-        }
-
-        if (pickupDistance == null || pickupDistance <= 0) {
-            maxPickupInput.error = "Enter a valid pickup distance"
-            return
-        }
-
-        val selectedMode =
-            if (modeGroup.checkedRadioButtonId == 2) {
-                "Automatic acceptance"
-            } else {
-                "Manual confirmation"
-            }
-
-        Toast.makeText(
-            this,
-            "Settings validated successfully",
-            Toast.LENGTH_LONG
-        ).show()
     }
 
     private fun addSectionTitle(
@@ -415,8 +462,6 @@ class MainActivity : Activity() {
     }
 
     private fun dp(value: Int): Int {
-        return (
-            value * resources.displayMetrics.density
-        ).toInt()
+        return (value * resources.displayMetrics.density).toInt()
     }
 }
